@@ -22,7 +22,9 @@
  *     and Exit called from inside a callback is ignored.
  */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,9 +78,72 @@ static void rt0_started_at_load(int argc, char **argv, char **envp)
 /* Rewritten by the post-link step; volatile so the call is never folded. */
 static ovx_rt0_fn volatile ovx_rt0 = rt0_started_at_load;
 
+/* ---- SIGURG shared with a consumer's Go runtime -------------------------------
+ *
+ * Go preempts a running goroutine by sending SIGURG to its thread. When our
+ * runtime starts (go_start, at the first call), it installs its own SIGURG
+ * handler in place of whatever was there (runtime/signal_unix.go,
+ * sigInstallGoHandler). It never forwards SIGURG to the handler it replaced
+ * (sigfwdgo forwards only synchronous signals and SIGPIPE), and it drops a
+ * SIGURG that arrives on a thread where it is not running Go code
+ * (sigtrampgo).
+ *
+ * A consumer written in Go has installed its own handler long before. Its
+ * preemption requests are then lost: a goroutine in a loop without function
+ * calls can no longer be stopped, and the consumer's garbage collector waits
+ * for it forever (issue #5). A lost request is not repeated, because the
+ * sender waits for the handler's acknowledgement before it signals that
+ * thread again.
+ *
+ * So when a handler was installed before our runtime started, SIGURG gets a
+ * small handler that calls ours and then that one. Each Go runtime's handler
+ * leaves alone a SIGURG on a thread where it is not running Go code, so each
+ * runtime acts only on its own requests. A C consumer that has no SIGURG
+ * handler (the usual case) is left exactly as before.
+ */
+static struct sigaction g_urg_ours, g_urg_prev;
+
+static int has_handler(const struct sigaction *sa)
+{
+   return sa->sa_handler != SIG_DFL && sa->sa_handler != SIG_IGN;
+}
+
+static void call_handler(const struct sigaction *sa, int sig, siginfo_t *info, void *uc)
+{
+   if (sa->sa_flags & SA_SIGINFO) {
+      sa->sa_sigaction(sig, info, uc);
+   } else {
+      sa->sa_handler(sig);
+   }
+}
+
+static void ovx_sigurg(int sig, siginfo_t *info, void *uc)
+{
+   int saved = errno;
+   call_handler(&g_urg_ours, sig, info, uc);
+   call_handler(&g_urg_prev, sig, info, uc);
+   errno = saved;
+}
+
 static void go_start(void)
 {
+   struct sigaction prev, ours, both;
+   int had = sigaction(SIGURG, NULL, &prev) == 0 && has_handler(&prev);
+
    ovx_rt0(g_argc, g_argv, g_envp);
+
+   /* Done at once: until our runtime finishes starting on its own thread,
+    * it still forwards SIGURG to the previous handler. */
+   if (!had || sigaction(SIGURG, NULL, &ours) != 0 || !has_handler(&ours) ||
+       ours.sa_handler == prev.sa_handler) {
+      return; /* nothing to share, or our runtime started at load */
+   }
+   g_urg_ours = ours;
+   g_urg_prev = prev;
+   both = ours;
+   both.sa_sigaction = ovx_sigurg;
+   both.sa_flags = (ours.sa_flags | SA_SIGINFO | SA_ONSTACK) & ~SA_RESETHAND;
+   sigaction(SIGURG, &both, NULL);
 }
 
 static inline void go_runtime(void)

@@ -50,13 +50,13 @@ CFLAGS_TEST := -std=gnu11 -O2 -g -Wall -Wextra -Werror -Iinclude
 
 LIB_SOURCES := $(shell find cabi internal include -type f) go.mod
 
-.PHONY: all check devkit lib vet fmt-check test race fuzz-smoke fuzz admin trace abi-gate conformance fork-test cabi-guard FORCE \
+.PHONY: all check devkit lib vet fmt-check test race fuzz-smoke fuzz admin trace abi-gate conformance fork-test gohost-test cabi-guard FORCE \
         differential reference-transcript ref-elf-facts layout ledger \
         ledger-check repro env-report clean vixcopy consumer-selftest runtime evalkit compat-header compat-build sbom headers
 
 all: lib
 
-check: headers fmt-check vet cabi-guard test race lib abi-gate fork-test layout conformance vixcopy admin trace ledger-check sbom \
+check: headers fmt-check vet cabi-guard test race lib abi-gate fork-test gohost-test layout conformance vixcopy admin trace ledger-check sbom \
        compat-header compat-build
 
 # ---- library ---------------------------------------------------------------
@@ -225,6 +225,17 @@ cabi-guard:
 # Load, fork, initialize in the child (nbdkit's order): must not hang.
 fork-test: lib $(BINDIR)/forktest
 	$(BINDIR)/forktest $(CURDIR)/$(LIBDIR)/$(SONAME)
+
+# A consumer written in Go (issue #5): after InitEx its garbage collector must
+# still stop goroutines that run without function calls. Linked by SONAME.
+$(BINDIR)/gohost: tests/gohost/main.go tests/gohost/go.mod include/openvix/vixdisklib_abi.h $(LIBDIR)/$(SONAME)
+	@mkdir -p $(BINDIR)
+	cd tests/gohost && CGO_CFLAGS="-I$(CURDIR)/include" \
+	  CGO_LDFLAGS="-L$(CURDIR)/$(LIBDIR) -l:$(SONAME) -Wl,-rpath,$(CURDIR)/$(LIBDIR)" \
+	  go build -o $(CURDIR)/$@ .
+
+gohost-test: lib $(BINDIR)/gohost
+	$(BINDIR)/gohost
 
 conformance: lib $(BINDIR)/conformance $(BINDIR)/ovxtool
 	@rm -rf $(OUT)/conformance && mkdir -p $(OUT)/conformance
