@@ -62,7 +62,7 @@ OpenVDDK's NFC code is the same as in 0.7.5, so 0.7.5 answers the same way;
   transport or read code.
 - The handling of the host's error message described above (14009 and a
   protocol error, where VMware's library answers 1 with the host's text):
-  left for a later release.
+  left for a later release, tracked in openvddk/openvddk#11.
 - The release build from the public repository's tag, and its check: they
   follow the merge.
 - The read rates in the evidence are not a speed comparison.

@@ -1,82 +1,62 @@
 # OpenVDDK 0.7.6 release notes
 
 The release files are built from the tag `v0.7.6` of the public
-repository, after the release checks of 0.7.6-rc1 (NBD-0036).
+repository.
 
-In short: a tool written in Go that loads OpenVDDK no longer freezes after
-`VixDiskLib_InitEx`. Nothing else changes.
+In short: 0.7.6 fixes one problem. A tool written in Go that loads
+OpenVDDK could freeze soon after it started using the library. It no longer
+does. Nothing else changes.
 
-0.7.6 comes from `main`. Everything in docs/RELEASE-NOTES-0.7.5.md still
-applies. Anyone with 0.7.5 can move to 0.7.6 with the same configuration
-file. The exported interface (ABI) is unchanged.
+## Who needs 0.7.6
 
-## Why it matters
+| Your tool | With 0.7.5 | Do you need 0.7.6? |
+|---|---|---|
+| Written in Go, and loads OpenVDDK as a C library | can freeze soon after `VixDiskLib_InitEx` | **Yes** |
+| nbdkit, virt-v2v, or any tool written in C or C++ | works | **No.** Upgrading is safe: the same configuration file works, and the exported interface (ABI) is the same |
 
-OpenVDDK is written in Go and built as a C library. A tool that is also
-written in Go, and loads OpenVDDK through cgo, then has two Go runtimes in
-one process. Go pauses a running goroutine by sending the signal SIGURG to
-its thread ("preemption"), for example when the garbage collector needs
-every goroutine to stop for a moment. When the library's runtime started at
-the first call, it took SIGURG over and never passed it on. The tool's own
-runtime then lost its pause requests: a goroutine in a loop without function
-calls could not be stopped, the tool's garbage collector waited for it
-forever, and the tool hung. The reporter of openvddk/openvddk#5 (@mappu)
-described this exactly, with a small test program.
+The problem was reported by @mappu in openvddk/openvddk#5, with a small
+test program that showed it exactly.
 
-Tools written in C or C++, such as nbdkit, virt-v2v and most backup and
-migration tools, have no SIGURG handler of their own and were never
-affected.
-
-## Changed in 0.7.6
-
-- **SIGURG shared with a Go program** (openvddk/openvddk#5). When a SIGURG
-  handler was already installed before the library's runtime starts, the
-  library installs a small handler that calls its own runtime's handler and
-  then the one that was there before. Each Go runtime ignores SIGURG on
-  threads where it is not running Go code, so each acts only on its own
-  threads. A program without a SIGURG handler is left exactly as before.
-- **A new test** (`make gohost-test`, part of `make check`): a Go program
-  built against the library, modelled on the program in #5. It starts
-  goroutines in loops without function calls, calls `InitEx`, and runs three
-  garbage collections under a 30 s watchdog.
+## What was tested
 
 | Situation | What ran | Outcome |
 |---|---|---|
-| Go program, 0.7.5 | 3 garbage collections after `InitEx`, goroutines in loops without function calls | hangs; the test's 30 s watchdog stops it |
-| Go program, 0.7.6 | the same | all 3 finish |
-| C programs (the existing tests) | the full `make check` | unchanged, all pass |
+| A Go program, with 0.7.5 | loads the library, keeps some goroutines busy, then runs Go's garbage collector three times | freezes; the test stops it after 30 s |
+| The same Go program, with 0.7.6 | the same | all three finish |
+| C programs, with 0.7.6 | the full test suite (`make check`) | all pass, as with 0.7.5 |
+| vSphere 8.0.3 through vCenter | whole reads of a 20 GiB test disk on NFS and one on VMFS, over HotAdd, NBDSSL and NBD | the same data as VMware's library (same SHA-256) |
+| vSphere 8.0.3 through vCenter | virt-v2v over NBDSSL and NBD | all succeed |
 
-## Unchanged
+We ran these checks on vSphere 8.0.3 only. 0.7.6 does not change the code
+that connects to vSphere or reads disks, so the 0.7.5 results on vSphere
+9.1.1, 7.0 and 6.7 still apply.
 
-- The exported interface (ABI); every default; every transport and read
-  path.
-- Programs without their own SIGURG handler: no change at all.
+The full record is NBD-0036
+(`docs/observations/NBD-0036-release-checks-0.7.6-rc1.md`). Everything in
+the 0.7.5 release notes (`docs/RELEASE-NOTES-0.7.5.md`) still applies.
 
-## Not covered
+## Details
 
-- A program that installs a new SIGURG handler after `InitEx`. The change
-  shares the handlers that exist when the library's runtime starts. A Go
-  program installs its handler at its own start-up, before any cgo call.
-- Importing OpenVDDK's Go packages directly from a Go program (the second
-  question in #5). That is a separate question.
-- SAN, local VMDK files and writing, as before.
-- The release checks on vSphere 9.1.1, 7.0 and 6.7 were not repeated for
-  0.7.6, which changes no transport or read code (NBD-0036).
+**What went wrong.** OpenVDDK is written in Go and built as a C library. A
+Go tool that loads it has two Go runtimes in one process. Go pauses a
+running goroutine (a light-weight Go thread) for a moment by sending it the
+signal SIGURG, for example when the garbage collector needs every goroutine
+to stop. In 0.7.5 the library's runtime took SIGURG over when it started and
+did not pass it on. The tool's own runtime could then no longer pause its
+goroutines, its garbage collector waited forever, and the tool froze.
 
-## Verified
+**The fix.** If a SIGURG handler is already installed when the library's
+runtime starts, the library now calls its own runtime's handler and then
+the one that was there before. Each Go runtime ignores SIGURG on threads
+where it is not running Go code, so each acts only on its own threads. A
+program without a SIGURG handler of its own, which includes every C and C++
+tool, takes exactly the same path as in 0.7.5.
 
-Release checks of 0.7.6-rc1 (`c1be78c`, library `b04e3406…`, three
-identical builds) passed (NBD-0036):
+**The new test.** `make gohost-test`, part of `make check`, is a Go program
+built against the library and modelled on the program in #5: busy
+goroutines, a call to `InitEx`, then three garbage collections under a 30 s
+watchdog.
 
-- **A Go program** that loads the library: three garbage collections after
-  `InitEx` finish, in the build and on a Linux reader VM; against 0.7.5 the
-  same program stops making progress.
-- **C programs:** the full `make check` passes; on physical vSphere 8.0.3
-  through vCenter the whole reads of the NFS and VMFS fixtures over HotAdd,
-  NBDSSL and NBD returned VMware's hash, and virt-v2v succeeded over NBDSSL
-  and NBD.
-- **One read stopped** on an I/O error of the host's datastore, which also
-  stopped VMware's library in a re-run; rc1 read the same disk correctly
-  three times after it. OpenVDDK reported it as 14009 with a protocol error,
-  VMware's library as 1 with the host's text (NBD-0036); 0.7.5 does the
-  same, and 0.7.6 does not change it.
+**The release candidate.** 0.7.6-rc1, commit `c1be78c`. Three builds gave
+the identical library (SHA-256
+`b04e3406ea7795eab0f87e1d3c0060f4861f6daad3ae60e9c4de0fc4bb1aa141`).
