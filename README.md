@@ -25,9 +25,11 @@ learned is recorded in [docs/CLEAN-ROOM.md](docs/CLEAN-ROOM.md),
 
 ## Status
 
-This is the source of **OpenVDDK 0.7.5** (released 2026-11-22; release
-notes: [docs/RELEASE-NOTES-0.7.5.md](docs/RELEASE-NOTES-0.7.5.md)). The files
-of each GitHub release are built from that release's tag in this repository.
+This is the source of **OpenVDDK 0.7.6** (release notes:
+[docs/RELEASE-NOTES-0.7.6.md](docs/RELEASE-NOTES-0.7.6.md); 0.7.5 was released
+2026-11-22, [docs/RELEASE-NOTES-0.7.5.md](docs/RELEASE-NOTES-0.7.5.md)). The
+files of each GitHub release are built from that release's tag in this
+repository.
 
 A library built from the 0.7.4 source has a different file hash from the 0.7.4
 library binary distributed before the source was published (SHA-256

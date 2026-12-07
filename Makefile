@@ -31,7 +31,7 @@ SONAME      := libvixDiskLib.so.8.0.3
 OUT         ?= build
 LIBDIR      := $(OUT)/lib
 BINDIR      := $(OUT)/bin
-VERSION     ?= 0.7.5
+VERSION     ?= 0.7.6
 COMMIT      ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo uncommitted)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 
 export GOAMD64     := v1
