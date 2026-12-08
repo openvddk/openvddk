@@ -1,7 +1,7 @@
 # OpenVDDK 0.7.6 release notes
 
-The release files are built from the tag `v0.7.6` of the public
-repository.
+**Released 2026-12-07.** The release files are built from the tag `v0.7.6` of
+the public repository.
 
 In short: 0.7.6 fixes one problem. A tool written in Go that loads
 OpenVDDK could freeze soon after it started using the library. It no longer
