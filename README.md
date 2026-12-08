@@ -25,7 +25,7 @@ learned is recorded in [docs/CLEAN-ROOM.md](docs/CLEAN-ROOM.md),
 
 ## Status
 
-This is the source of **OpenVDDK 0.7.6** (release notes:
+This is the source of **OpenVDDK 0.7.6**, released 2026-12-07 (release notes:
 [docs/RELEASE-NOTES-0.7.6.md](docs/RELEASE-NOTES-0.7.6.md); 0.7.5 was released
 2026-11-22, [docs/RELEASE-NOTES-0.7.5.md](docs/RELEASE-NOTES-0.7.5.md)). The
 files of each GitHub release are built from that release's tag in this
