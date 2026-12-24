@@ -137,14 +137,10 @@ type Disk struct {
 	// managed object ID and the disk path), for the metadata calls.
 	ds, dpath string
 	md        metadata
-	// vm, snapshot, devKey and top locate the disk for vCenter's allocation
-	// map (D-0035): the source VM, the snapshot (empty: the current state
-	// of a powered-off VM), the disk's device key and whether the path is
-	// the snapshot point's own file.
-	vm, snapshot string
-	devKey       int32
-	top          bool
-	alloc        allocation
+	// vm is the source VM, for the NFC ticket of the allocation query
+	// (D-0036).
+	vm    string
+	alloc allocation
 	// writeMode is the I/O mode of the first write call on the handle
 	// (0 none, 1 synchronous, 2 asynchronous); a later write in the other
 	// mode is refused as the reference refuses it (A15).
@@ -715,8 +711,7 @@ func openHotAdd(ctx context.Context, c *Connection, sess *vsphere.Session, det v
 		return nil, err
 	}
 	return &Disk{conn: c, mode: transport.HotAdd, path: path, att: att, sectors: uint64(det.CapacityBytes / 512), info: info, ds: det.Datastore, dpath: det.Path,
-		vm: det.VM, snapshot: det.Snapshot, devKey: det.Key, top: det.Top,
-		readOnly: true, opened: time.Now(), stats: readStats{nextMark: progressStep}}, nil
+		vm: det.VM, readOnly: true, opened: time.Now(), stats: readStats{nextMark: progressStep}}, nil
 }
 
 // infoFrom builds GetInfo for a HotAdd open from the disk's descriptors
@@ -950,14 +945,6 @@ func Read(h uint64, start, count uint64, buf unsafe.Pointer) error {
 	return nil
 }
 
-// modeLabel names a transport in log text: HotAdd, NBDSSL, NBD.
-func modeLabel(m transport.Mode) string {
-	if m == transport.HotAdd {
-		return "HotAdd"
-	}
-	return strings.ToUpper(string(m))
-}
-
 // readAt reads len(p) bytes at byte offset off through the disk's transport.
 func (d *Disk) readAt(p []byte, off int64) error {
 	if d.nbd != nil {
@@ -1037,12 +1024,11 @@ func TransportMode(h uint64) (string, bool) {
 type Block struct{ Offset, Length uint64 }
 
 // QueryAllocated implements VixDiskLib_QueryAllocatedBlocks with the
-// reference's argument rules (HOTADD-0002). HotAdd asks the disk's host
-// over NFC, as the reference does (D-0036, NET-0002). When that is not
-// possible it answers from vCenter's allocation map (D-0035, HOTADD-0040),
-// rounded to chunks as the reference rounds them; without a map the
-// requested range, clipped to the disk, is reported as allocated: never
-// under-reporting data.
+// reference's argument rules (HOTADD-0002). Every transport asks the
+// disk's host over NFC, as the reference does (D-0036, NET-0002). When
+// that is not possible the requested range, clipped to the disk, is
+// reported as allocated (D-0056): never under-reporting data, and never
+// from vCenter's changed block tracking map.
 func QueryAllocated(h uint64, start, count, chunk uint64) ([]Block, error) {
 	d, err := getDisk(h, "QueryAllocatedBlocks")
 	if err != nil {
@@ -1070,18 +1056,8 @@ func QueryAllocated(h uint64, start, count, chunk uint64) ([]Block, error) {
 			d.path, start, count, chunk, len(bs), n)
 		return bs, nil
 	}
-	if areas, ok := d.allocated(); ok {
-		bs := clipToChunks(areas, start, end, chunk)
-		var n uint64
-		for _, b := range bs {
-			n += b.Length
-		}
-		logx.QueryAllocatedBlocks.Infof("%s: sectors %d+%d chunk %d: %d block(s), %d sectors in use",
-			d.path, start, count, chunk, len(bs), n)
-		return bs, nil
-	}
-	logx.QueryAllocatedBlocks.Infof("%s: sectors %d+%d chunk %d: 1 block of %d sectors (%s reports the range as allocated)",
-		d.path, start, count, chunk, end-start, modeLabel(d.mode))
+	logx.QueryAllocatedBlocks.Infof("%s: sectors %d+%d chunk %d: 1 block of %d sectors (the whole range: no map from the ESXi host)",
+		d.path, start, count, chunk, end-start)
 	return []Block{{Offset: start, Length: end - start}}, nil
 }
 

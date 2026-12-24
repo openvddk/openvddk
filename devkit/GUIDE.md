@@ -248,8 +248,9 @@ never written. Free the list with `VixDiskLib_FreeBlockList`.
   capacity (`allocated-blocks.c` shows how).
 - OpenVDDK asks the disk's ESXi host for the map over every transport, as
   VMware's library does, and returns the same blocks. If the host cannot be
-  asked, it uses vCenter's map of the disk, and without that it reports the
-  whole range as allocated: never less than the disk holds.
+  asked, it reports the whole requested range as allocated: never less than
+  the disk holds. It never uses vCenter's changed block tracking data for
+  this answer.
 
 ## 7. Disk information and metadata
 
