@@ -50,7 +50,7 @@ deliberate and has a reason.
   the log says why. With `hotadd` alone, `Open` fails with
   `VIX_E_FILE_ACCESS_ERROR` (13).
 
-  VMware's library does use HotAdd there when the worker VM runs on the
+  VMware's library does use HotAdd there when the VM it runs in is on the
   host it signs in to. It attaches the disk through the host itself (NET-0005, observed on an
   ESXi 6.7 host that a vCenter manages; a host without vCenter was not
   tried). So with `hotadd:nbdssl` VMware's library reads over HotAdd and
@@ -62,16 +62,22 @@ deliberate and has a reason.
 - **Allocated blocks when the host cannot be reached over NFC.**
   `QueryAllocatedBlocks` asks the ESXi host over NFC, as VMware's library
   does, and gives the same answer: on VMFS the areas in use, on NFS the
-  whole disk. This needs the worker to reach the host's port 902 (or the
+  whole disk. This needs the machine running OpenVDDK to reach the host's port 902 (or the
   host's vSphere Backup NFC address) and the privilege "Allow virtual
-  machine download" (README.md). When either is missing, OpenVDDK answers
-  from vCenter's map of areas in use, which needs changed block tracking
-  and "Allow read-only disk access", and can
-  differ from the host's map: larger after snapshot consolidation or
-  deletions in the guest, or on a clone that inherited tracking (the whole
-  disk); smaller only by the never-written rest of 1 MiB VMFS blocks, which
-  reads as zeros. Without that map the whole range is reported. A copier
-  that skips unallocated blocks then reads more; the data is the same.
+  machine download" (README.md). When the host's map cannot be obtained (either
+  is missing, vCenter gives no NFC ticket, or the host's query fails),
+  OpenVDDK reports the whole requested range as allocated and logs the
+  reason once per open disk; it does not ask the host again on that open
+  disk. A copier that skips unallocated blocks may then read the whole
+  requested range, provided its read transport is available; the data is
+  the same. VMware's library fails the call instead: with the
+  host's port 902 refused it returned `VIX_E_FAIL` (1), once 16017, and
+  no blocks (HOTADD-0060). An error stops a copier that does not handle
+  it; the whole range cannot be smaller than the data. Releases 0.7.4 to
+  0.7.6 answered from vCenter's map of areas in use instead. That map
+  comes from changed block tracking, and a tracking defect could make it
+  smaller than the data, so a copier could skip real data
+  (openvddk/openvddk#14, fixed in 0.7.7).
 - **Read-only.** `Open` needs `VIXDISKLIB_FLAG_OPEN_READ_ONLY`; without it
   on a read-only connection it fails with `VIX_E_INVALID_ARG`, and on a
   connection for writing with `VIX_E_NOT_SUPPORTED` (6). For nbdkit's VDDK
@@ -102,29 +108,29 @@ deliberate and has a reason.
 
 - **A lost vCenter session at Close.** If the library's session was removed
   while a disk was open, VMware's library returns success from `Close` but
-  leaves the disk attached to the worker. OpenVDDK signs in again with the
+  leaves the disk attached to the VM it runs in. OpenVDDK signs in again with the
   connection's credentials, finishes the detach and returns success.
 - **vCenter unreachable at Close.** VMware's library returns success after
   a long wait and leaves the disk attached. OpenVDDK fails `Close`
   after at most 150 seconds and keeps a journal record; the next `Open` or
-  `Cleanup` on the worker removes the attachment.
-- **The worker's ESXi host briefly loses vCenter during Close.** VMware's
+  `Cleanup` on the same machine removes the attachment.
+- **The ESXi host that the library runs on briefly loses vCenter during Close.** VMware's
   library returns success from `Close` although its detach failed
   (vCenter reported the host as not connected); the disk stays attached to
-  the worker, and its per-VM folder under `/tmp/vmware-root/` makes its next
+  the VM it runs in, and its per-VM folder under `/tmp/vmware-root/` makes its next
   run on that VM use NBD without being asked, until a `Cleanup` removes
   both. A consumer that trusts the success does not know a `Cleanup` is
   needed. OpenVDDK waits up to 90 seconds for the host to come back and
   finishes the detach; if the host stays away it fails `Close` with
   `VIX_E_FAIL` (1) and keeps its journal record, and the next `Cleanup` or
-  `Open` on the worker removes the attachment.
-- **The worker's ESXi host not connected to vCenter during a HotAdd
+  `Open` on the same machine removes the attachment.
+- **The ESXi host that the library runs on is not connected to vCenter during a HotAdd
   `Open`.** OpenVDDK waits up to 60 seconds for the host to come back and
   then attaches; if the host stays away it fails with
   `VIX_E_FILE_ACCESS_ERROR` (13), as VMware's library does. VMware's
   library does not wait for the host: it returns 13, unless its own attach
   step happens to come after the host is back.
-- **No free SCSI slot on the worker.** Both libraries fail with 13;
+- **No free SCSI slot on the VM running the library.** Both libraries fail with 13;
   OpenVDDK without waiting, VMware's library only after a long wait.
 - **A missing file in the disk's snapshot chain** fails `Open` before any
   attach, without a vCenter task.
@@ -135,16 +141,16 @@ deliberate and has a reason.
   says which privilege is missing on which object. Without "Low level
   file operations" on the datastore, `Open` fails before any attach
   instead of reading with incomplete disk information.
-- **A worker restart with a disk attached** (a crash, a reset, a kernel
+- **A restart with a disk attached** (of the machine running the library: a crash, a reset, a kernel
   panic). OpenVDDK keeps its records on disk (`/var/lib/openvix/hotadd`);
-  the next `Cleanup` or `Open` on the worker detaches the leftover disk.
+  the next `Cleanup` or `Open` on the same machine detaches the leftover disk.
   VMware's library keeps its state under `/tmp`, which the restart
   clears: its `Cleanup` returns success, finds
-  nothing, and the disk stays attached to the worker until someone removes
+  nothing, and the disk stays attached to that VM until someone removes
   it in vCenter. On vSphere 6.7, an ESXi host stall during a VDDK 7.0.3
   HotAdd read left the source disk attached in the same way. When the
-  worker next started, its volume group and the source disk's had the
-  same name (`almalinux`), and the worker did not boot until the disk was
+  reading VM next started, its volume group and the source disk's had the
+  same name (`almalinux`), and it did not boot until the disk was
   removed by hand.
 - **Fewer vCenter privileges.** OpenVDDK reads with exactly the privileges
   listed in `README.md`. With a role holding only those, VMware's library
@@ -154,24 +160,24 @@ deliberate and has a reason.
   defragment and reports success, but the changes go to the attachment's
   temporary redo log and are discarded at detach: they never reach the
   source disk. OpenVDDK refuses these calls with an explicit code.
-- **A worker booted from a Debian 13.7 live image.** In our test VMware's
+- **A machine booted from a Debian 13.7 live image.** In our test VMware's
   library aborted inside `OpenEx` (glibc reported an invalid pointer
   freed) before any vCenter call, every time, and left a per-VM folder
   under `/tmp/vmware-root/` behind, after which its next run used NBD
   without being asked. OpenVDDK opened and read the disk on the same
-  worker.
-- **A worker on a stock AlmaLinux 9 or 10 install.** VMware's library loads its
+  machine.
+- **A machine with a stock AlmaLinux 9 or 10 install.** VMware's library loads its
   transport plugin (`libdiskLibPlugin.so`), which needs `libcrypt.so.1`.
   AlmaLinux 9 (like RHEL 9) ships that file only in the optional
   `libxcrypt-compat` package. Without it every `Open` with VMware's library
   fails, on every transport, with VixError 16053 ("One or more required
   subsystems failed to initialize"); the missing file is named only in the
-  library's log. OpenVDDK needs no extra package on the same worker. On an
+  library's log. OpenVDDK needs no extra package on the same machine. On an
   AlmaLinux 10 system without the file, `PrepareForAccess` fails with 16053
   as well: a backup application that carries on after that failure backs
   up without Storage vMotion being blocked. OpenVDDK opens, reads and
   blocks relocation on the same system.
-- **A source disk that shares an LVM volume with the worker** (both made
+- **A source disk that shares an LVM volume with the VM running the library** (both made
   from one template) is reported at `Open` with a warning that names the
   volume and the remedy (see "A restart with a disk attached" in
   `README.md`). `Open` still succeeds.
@@ -224,7 +230,7 @@ deliberate and has a reason.
   - **After an earlier run on the same VM was killed, or saw a network
     error.** Even a run that recovered from a 3-second network
     interruption and finished correctly leaves its per-VM folder under
-    `/tmp/vmware-root/`. Every later run for that VM on that worker uses
+    `/tmp/vmware-root/`. Every later run for that VM on that machine uses
     NBD, until the folder is removed by hand or `/tmp` is cleared.
   - **When more than one process reads the same VM.**
     - Two nbdkit readers started at once both used NBD; so did four.
@@ -307,12 +313,16 @@ deliberate and has a reason.
   so does OpenVDDK from 0.7.2 (NET-0004; 0.7.1 and earlier read the disk
   whole). `zlib` and `fastlz` are accepted and read whole. Migratekit asks
   for `skipz`.
-- **QueryAllocatedBlocks.** Both libraries open one NFC session to the ESXi
-  host per query. When the host has no VMkernel adapter selected for
-  vSphere Backup NFC, both connect to the host by name, so a slow DNS
-  server adds its delay to every call.
+- **QueryAllocatedBlocks.** Over HotAdd, both libraries open one NFC
+  session to the ESXi host per query. When the host has no VMkernel
+  adapter selected for vSphere Backup NFC, both connect to the host by
+  name, so a slow DNS server adds its delay to every call. Over NBDSSL and
+  NBD, OpenVDDK asks over the disk's own NFC session (VMware's library was
+  not measured there). After the first failed query on an open disk,
+  OpenVDDK does not ask the host again on it, as before; from 0.7.7 the
+  later queries report the whole requested range at once.
 - **A slow DNS server.** VMware's library looks names up inside `Open`
-  (four lookups per `Open` in our tests), so on a worker whose first DNS
+  (four lookups per `Open` in our tests), so on a machine whose first DNS
   server does not answer each of them waits for the resolver's timeout.
   OpenVDDK's `Open` uses the connection's vCenter session and looks no name
   up (HOTADD-0043).
@@ -341,9 +351,9 @@ deliberate and has a reason.
   connection is limited by how ESXi serves one session. Several
   connections (several handles on the disk) raised the rate with both
   libraries (NBD-0026).
-- **While the worker is reconfigured** (a disk attached or detached), each
+- **While the VM running the library is reconfigured** (a disk attached or detached), each
   open disk keeps at most one read in flight, because ESXi completes the
-  reconfigure only after the I/O in flight on the worker's disks has
+  reconfigure only after the I/O in flight on that VM's disks has
   drained. See `OpenVDDK.hotadd.reconfigureReads`.
 
 ## Messages

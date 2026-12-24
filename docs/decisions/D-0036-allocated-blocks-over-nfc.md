@@ -3,6 +3,9 @@
 - Date: 2026-10-08
 - Contract: §35 (amended in 0.27), §50, §98, §109, §122
 - Status: accepted (2026-10-07). Evidence: NET-0002, HOTADD-0040.
+- Point 3, the fallback to vCenter's map, withdrawn by D-0056
+  (2026-12-23): without the host's map the whole range is reported
+  (openvddk/openvddk#14).
 
 ## Context
 
@@ -34,7 +37,7 @@ set bits are the reference's blocks in every captured case.
 2. One session per query, as the reference. A session kept per handle was
    tried and dropped: the time it seemed to save on the vSphere 8.0 lab was
    spent in the workers' name lookups (HOTADD-0043).
-3. When NFC fails on a handle (no route to port 902, a refused ticket, a
+3. When NFC fails on a handle (no route to port 902, no NFC ticket, a
    protocol error), the reason is logged once and that handle uses
    vCenter's map (D-0035) from then on; without a map the range is
    reported as allocated. Never less than the disk holds.

@@ -76,6 +76,7 @@ it. Performance figures are not published.
 | [HOTADD-0055](HOTADD-0055-latency-threads-read-size.md) | Reading over HotAdd from storage with a fixed delay per read: threads, read size, read-ahead |
 | [HOTADD-0057](HOTADD-0057-worker-killed-during-copy.md) | A migration application's worker killed during a copy with three disks attached |
 | [HOTADD-0058](HOTADD-0058-lvm-check-under-load.md) | The HotAdd LVM check under load, and D-0050 |
+| [HOTADD-0060](HOTADD-0060-allocated-blocks-without-nfc.md) | QueryAllocatedBlocks with port 902 refused after Open (issue 14): VMware 8.0.3 fails the call with 1 (once 16017); 0.7.6 answered from vCenter's map; the fix reports the whole range and does not ask vCenter |
 | [LOG-0001](LOG-0001-external-messages.md) | External messages of the reference and the candidate in the HotAdd workflows |
 | [NBD-0001](NBD-0001-first-reads.md) | First NBD and NBDSSL reads against the reference |
 | [NBD-0002](NBD-0002-async-faults-consumers.md) | Asynchronous reads, network faults and real consumers over NBD and NBDSSL |
@@ -113,6 +114,8 @@ it. Performance figures are not published.
 | [NBD-0034](NBD-0034-encrypted-vm-over-nbd.md) | An encrypted VM asked over NBD: the reference encrypts the NFC stream and reports NBD; from 0.7.5 OpenVDDK does the same (0.7.4 was refused with 13) |
 | [NBD-0035](NBD-0035-release-checks-0.7.5-rc1.md) | Release checks of 0.7.5-rc1 on vSphere 6.7, 7.0, 8.0.3 and 9.1.1 |
 | [NBD-0036](NBD-0036-release-checks-0.7.6-rc1.md) | Release checks of 0.7.6-rc1 on vSphere 8.0.3 |
+| [NBD-0037](NBD-0037-release-checks-0.7.7-rc1.md) | Release checks of 0.7.7-rc1 on vSphere 7.0 and 8.0.3, with port 902 silently dropped on 7.0 |
+| [NBD-0038](NBD-0038-release-checks-0.7.7-rc1-public-kit.md) | Wider release checks of 0.7.7-rc1 with the runtime kit: NBD and virt-v2v, allocated blocks on every transport |
 | [NET-0001](NET-0001-lab-captures-and-access-calls.md) | Lab network captures, and the basis of the access-control calls |
 | [NET-0002](NET-0002-allocation-query-over-nfc.md) | The reference's allocation query over NFC |
 | [NET-0003](NET-0003-nbd-read-over-nfc.md) | The reference's NBD read: descriptor keys and data over NFC |

@@ -66,6 +66,7 @@ struct opts {
    uint32_t chunk_sectors;
    uint64_t range_mib;
    unsigned hold_seconds; /* --hold: keep the disk open before Close */
+   unsigned qab_wait;     /* --qab-wait N: wait N s after Open, before --query-allocated */
    uint64_t max_mib;      /* --max-mib N: copy only the first N MiB (0: all) */
    uint32_t port;         /* --port N: vCenter port (0: default) */
    unsigned async_depth;  /* --async N: ReadAsync with N requests in flight */
@@ -128,7 +129,7 @@ static void usage(void)
       "               [--max-mib N] [--no-hash] [--threads N] [--log-tag] [--write-probe] [--mixed-probe]\n"
       "               [--cb-probe wait-order|wait-in-cb|read-in-cb|close-in-cb]\n"
       "               [--random N [--seed S]]  (N reads of --chunk-sectors at random offsets, on --threads)\n"
-      "               [--query-allocated [--qab-list FILE] [--qab-chunk N] [--qab-start N]]\n"
+      "               [--query-allocated [--qab-list FILE] [--qab-chunk N] [--qab-start N] [--qab-wait S]]\n"
       "                      (FILE: every block as \"offset length\" in sectors)\n"
       "       vixcopy --cleanup --server VC --thumbprint TP --user U --password-file F\n"
       "               --vm MOREF [--summary FILE] [--log FILE] [--log-tag]\n");
@@ -161,6 +162,7 @@ static void parse(int argc, char **argv, struct opts *o)
       if (!strcmp(a, "--qab-chunk") && i + 1 < argc) { o->qab_chunk = strtoull(argv[++i], NULL, 10); continue; }
       if (!strcmp(a, "--qab-start") && i + 1 < argc) { o->qab_start = strtoull(argv[++i], NULL, 10); continue; }
       if (!strcmp(a, "--qab-probe")) { o->qab_probe = 1; continue; }
+      if (!strcmp(a, "--qab-wait") && v) { o->qab_wait = (unsigned)strtoul(v, NULL, 0); i++; continue; }
       if (!strcmp(a, "--hold") && v) { o->hold_seconds = (unsigned)strtoul(v, NULL, 0); i++; continue; }
       if (!strcmp(a, "--port") && v) { o->port = (uint32_t)strtoul(v, NULL, 0); i++; continue; }
       if (!strcmp(a, "--max-mib") && v) { o->max_mib = strtoull(v, NULL, 0); i++; continue; }
@@ -1509,6 +1511,12 @@ int main(int argc, char **argv)
       }
    }
 
+   if (o.query_allocated && o.qab_wait > 0) {
+      /* A pause between Open and the query, for lab faults that must start
+       * after Open (for example port 902 to the host refused). */
+      fprintf(stderr, "vixcopy: waiting %u s before QueryAllocatedBlocks\n", o.qab_wait);
+      sleep(o.qab_wait);
+   }
    if (o.query_allocated) {
       /* As the migration application does: 128-sector chunks, windows of at most
        * VIXDISKLIB_MAX_CHUNK_NUMBER chunks. */

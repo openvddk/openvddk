@@ -4,6 +4,9 @@
 - Contract: §35, §98
 - Status: accepted (2026-10-07), with the amendment of §35 in contract
   0.26; see "Relation to §35". Evidence: HOTADD-0040.
+- Withdrawn by D-0056 (2026-12-23): vCenter's map is no longer used;
+  without the host's map the whole range is reported
+  (openvddk/openvddk#14).
 
 ## Context
 
